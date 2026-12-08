@@ -1,0 +1,27 @@
+[package]
+name = "google-photos-native"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+
+[dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25.6", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.8"
+url = "2"
+open = "5"
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
+walkdir = "2"
+crossbeam-channel = "0.5"
+anyhow = "1"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
