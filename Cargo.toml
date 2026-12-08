@@ -1,6 +1,6 @@
 [package]
 name = "google-photos-native"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 
@@ -19,6 +19,11 @@ rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "a
 walkdir = "2"
 crossbeam-channel = "0.5"
 anyhow = "1"
+
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 
 [profile.release]
 opt-level = "s"

@@ -4,9 +4,9 @@ use crossbeam_channel::{Receiver, Sender};
 use eframe::egui::{ColorImage, Context};
 use std::{io::{Read, Cursor}, path::{Path, PathBuf}};
 
-pub enum Command { Login(PathBuf), NewSelection, CheckSelection, Next, Local(PathBuf), Preview(u64,Media), Save(Media,PathBuf), Clear }
+pub enum Command { Login(PathBuf,bool), Restore, NewSelection, CheckSelection, Next, Local(PathBuf), Preview(u64,Media), Save(Media,PathBuf), Clear }
 pub struct Thumb { pub generation:u64, pub index:usize, pub media:Media }
-pub enum Event { Status(String), Connected, Selection, Page(Vec<Media>,bool,bool), Local(Vec<Media>), Thumb(u64,usize,Result<ColorImage,String>), Preview(u64,Result<ColorImage,String>), Done(String), Error(String), Cleared }
+pub enum Event { Status(String), Connected, Selection, Page(Vec<Media>,bool,bool), Local(PathBuf,Vec<Media>), Thumb(u64,usize,Result<ColorImage,String>), Preview(u64,Result<ColorImage,String>), Done(String), Error(String), Cleared }
 
 fn decode<R:std::io::BufRead+std::io::Seek>(r:R, size:u32)->Result<ColorImage> {
     let mut reader=image::ImageReader::new(r).with_guessed_format()?;
@@ -40,16 +40,17 @@ pub fn start(ctx:Context, cmds:Receiver<Command>, thumbs:Receiver<Thumb>, tx:Sen
             recv(cmds) -> msg => {
                 let Ok(cmd)=msg else { break; };
                 let result=(|| -> Result<()> { match cmd {
-                    Command::Login(p) => { let new=Google::login(&p,crate::google::http()?)?; if let (Some(old),Some(s))=(&mut g,&session) { let _=old.delete(s); } g=Some(new); session=None; next=None; send(&tx,&ctx,Event::Connected); }
+                    Command::Login(p,remember) => { let new=Google::login(&p,crate::google::http()?)?; if let (Some(old),Some(s))=(&mut g,&session) { let _=old.delete(s); } let stored=if remember {new.remember()} else {crate::google::forget_login()}; g=Some(new); session=None; next=None; send(&tx,&ctx,Event::Connected); if let Err(e)=stored {send(&tx,&ctx,Event::Status(format!("Conectado, mas não foi possível atualizar o login salvo: {e}")));} }
+                    Command::Restore => { if let Some(new)=Google::restore(crate::google::http()?)? {g=Some(new);send(&tx,&ctx,Event::Connected);} else {send(&tx,&ctx,Event::Done("Entre na sua conta ou abra uma pasta.".into()));} }
                     Command::NewSelection => { let client=g.as_mut().ok_or_else(||anyhow!("Faça login primeiro"))?; if let Some(old)=session.take() { let _=client.delete(&old); } next=None;
                         let s=client.create()?; session=Some(s.id); let uri=s.picker_uri.ok_or_else(||anyhow!("Google não retornou a URL de seleção"))?; let u=url::Url::parse(&uri)?; if u.scheme()!="https" || u.host_str()!=Some("photos.google.com") { bail!("URL de seleção inválida"); } open::that(uri)?; send(&tx,&ctx,Event::Selection); }
                     Command::CheckSelection => { let client=g.as_mut().ok_or_else(||anyhow!("Faça login"))?; let id=session.as_deref().ok_or_else(||anyhow!("Crie uma seleção primeiro"))?;
                         let s=client.get(id)?; if !s.media_items_set { send(&tx,&ctx,Event::Done("Seleção ainda não concluída no navegador.".into())); } else { let (items,n)=client.list(id,None)?; next=n; send(&tx,&ctx,Event::Page(items,next.is_some(),false)); } }
                     Command::Next => { let client=g.as_mut().ok_or_else(||anyhow!("Faça login"))?; let id=session.as_deref().ok_or_else(||anyhow!("Sem sessão"))?; let token=next.as_deref().ok_or_else(||anyhow!("Não há mais páginas"))?; let (items,n)=client.list(id,Some(token))?; next=n; send(&tx,&ctx,Event::Page(items,next.is_some(),true)); }
-                    Command::Local(p) => { send(&tx,&ctx,Event::Local(local_media(&p))); }
+                    Command::Local(p) => { send(&tx,&ctx,Event::Local(p.clone(),local_media(&p))); }
                     Command::Preview(id,m) => { let r=picture(&mut g,&m,1600).map_err(|e|e.to_string()); send(&tx,&ctx,Event::Preview(id,r)); }
                     Command::Save(m,p) => { save(&mut g,&m,&p)?; send(&tx,&ctx,Event::Done("Arquivo salvo.".into())); }
-                    Command::Clear => { if let (Some(client),Some(id))=(&mut g,&session) { let _=client.delete(id); } g=None; session=None; next=None; send(&tx,&ctx,Event::Cleared); }
+                    Command::Clear => { if let (Some(client),Some(id))=(&mut g,&session) { let _=client.delete(id); } g=None; session=None; next=None; let forgotten=crate::google::forget_login(); send(&tx,&ctx,Event::Cleared); forgotten?; }
                 }; Ok(()) })();
                 if let Err(e)=result { send(&tx,&ctx,Event::Error(e.to_string())); }
             }

@@ -2,7 +2,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use rand::{rngs::OsRng, RngCore};
 use reqwest::blocking::{Client, Response};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{io::{BufRead, BufReader, Write}, net::TcpListener, path::Path, time::{Duration, Instant}};
 use url::Url;
@@ -13,7 +13,7 @@ const TOKEN: &str = "https://oauth2.googleapis.com/token";
 const SCOPE: &str = "https://www.googleapis.com/auth/photospicker.mediaitems.readonly";
 #[derive(Deserialize)]
 struct Credentials { installed: Installed }
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Installed { client_id: String, #[serde(default)] client_secret: String }
 #[derive(Deserialize)]
 struct Token { access_token: String, expires_in: u64, refresh_token: Option<String> }
@@ -32,7 +32,7 @@ struct MediaFile { base_url: String, #[serde(default)] filename: String }
 
 pub fn http() -> Result<Client> {
     Ok(Client::builder().connect_timeout(Duration::from_secs(10)).timeout(Duration::from_secs(45))
-        .redirect(reqwest::redirect::Policy::none()).user_agent("GooglePhotosNative/0.1").build()?)
+        .redirect(reqwest::redirect::Policy::none()).user_agent("GooglePhotosNative/0.2").build()?)
 }
 fn random_string() -> String { let mut b = [0u8;32]; OsRng.fill_bytes(&mut b); URL_SAFE_NO_PAD.encode(b) }
 fn checked(r: Response) -> Result<Response> {
@@ -69,6 +69,15 @@ fn read_callback(listener: TcpListener, state: &str) -> Result<String> {
     bail!("Tempo de autenticação esgotado; tente novamente.")
 }
 
+#[derive(Serialize, Deserialize)]
+struct SavedLogin { credentials: Installed, refresh_token: String }
+#[cfg(windows)]
+fn vault() -> Result<keyring::Entry> { Ok(keyring::Entry::new("GooglePhotosNative", "oauth-v2")?) }
+
+pub fn forget_login() -> Result<()> {
+    #[cfg(windows)] { match vault()?.delete_credential() { Ok(()) | Err(keyring::Error::NoEntry) => {}, Err(e) => return Err(e.into()) } }
+    Ok(())
+}
 pub struct Google { http: Client, credentials: Installed, token: Token, expires: Instant }
 impl Google {
     pub fn login(path: &Path, http: Client) -> Result<Self> {
@@ -89,6 +98,26 @@ impl Google {
         let token: Token = checked(http.post(TOKEN).form(&form).send()?)?.json()?;
         let expires = Instant::now() + Duration::from_secs(token.expires_in.saturating_sub(60));
         Ok(Self { http, credentials:c.installed, token, expires })
+    }
+    pub fn remember(&self) -> Result<()> {
+        #[cfg(windows)] {
+            let refresh = self.token.refresh_token.as_ref().ok_or_else(|| anyhow!("Google não retornou autorização offline"))?;
+            let payload = serde_json::json!({"credentials": &self.credentials, "refresh_token": refresh});
+            vault()?.set_password(&serde_json::to_string(&payload)?)?;
+            Ok(())
+        }
+        #[cfg(not(windows))] { bail!("Login persistente disponível apenas no Windows") }
+    }
+    pub fn restore(http: Client) -> Result<Option<Self>> {
+        #[cfg(windows)] {
+            let raw = match vault()?.get_password() { Ok(s) => s, Err(keyring::Error::NoEntry) => return Ok(None), Err(e) => return Err(e.into()) };
+            let s: SavedLogin = serde_json::from_str(&raw)?;
+            let mut g = Self { http, credentials:s.credentials, token:Token{access_token:String::new(), expires_in:0, refresh_token:Some(s.refresh_token)}, expires:Instant::now() };
+            g.access()?;
+            g.remember()?;
+            Ok(Some(g))
+        }
+        #[cfg(not(windows))] { let _ = http; Ok(None) }
     }
     fn access(&mut self) -> Result<String> {
         if Instant::now() >= self.expires {
@@ -120,11 +149,11 @@ impl Google {
         let mut req=self.http.get(format!("{API}/mediaItems")).bearer_auth(t).query(&[("sessionId",id),("pageSize","100")]);
         if let Some(p)=next { req=req.query(&[("pageToken",p)]); }
         let page:Page=checked(req.send()?)?.json()?;
-        Ok((page.media_items.into_iter().map(|m| Media { id:m.id, name:m.media_file.filename, date:m.create_time, video:m.kind=="VIDEO", source:Source::Cloud(m.media_file.base_url) }).collect(),page.next_page_token))
+        Ok((page.media_items.into_iter().map(|m| Media { id:m.id, name:m.media_file.filename, date:m.create_time, folder:String::new(), video:m.kind=="VIDEO", source:Source::Cloud(m.media_file.base_url) }).collect(),page.next_page_token))
     }
     pub fn media(&mut self,base:&str,suffix:&str) -> Result<Response> {
         let u=media_url(base,suffix)?; let t=self.access()?;
-        checked(self.http.get(u).bearer_auth(t).send()?)
+        { let mut req=self.http.get(u).bearer_auth(t); if matches!(suffix,"=d"|"=dv"){req=req.timeout(Duration::from_secs(1800));} checked(req.send()?) }
     }
 }
 fn media_url(base:&str,suffix:&str)->Result<Url> {

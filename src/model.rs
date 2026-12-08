@@ -9,6 +9,7 @@ pub struct Media {
     pub name: String,
     pub date: String,
     pub video: bool,
+    pub folder: String,
     pub source: Source,
 }
 
@@ -22,8 +23,9 @@ pub fn local_media(root: &std::path::Path) -> Vec<Media> {
             if !video && !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp") { return None; }
             let modified = p.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
             let name = p.file_name()?.to_string_lossy().into_owned();
-            let date = p.parent().and_then(|x| x.strip_prefix(root).ok()).map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
-            Some((modified, Media { id: p.to_string_lossy().into_owned(), name, date, video, source: Source::Local(p) }))
+            let folder = p.parent().and_then(|x| x.strip_prefix(root).ok()).map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+            let date = chrono::DateTime::<chrono::Local>::from(modified).format("%Y-%m-%dT%H:%M:%S").to_string();
+            Some((modified, Media { id: p.to_string_lossy().into_owned(), name, date, folder: if folder.is_empty() { "Pasta principal".into() } else { folder }, video, source: Source::Local(p) }))
         }).take(100_000).collect();
     items.sort_by(|a,b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
     items.into_iter().map(|(_,m)| m).collect()

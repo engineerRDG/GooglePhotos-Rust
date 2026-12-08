@@ -1,75 +1,51 @@
-# Google Photos Native 0.1.0 — Windows x64
+# Google Photos Native 0.2.0
 
-Reimplementação independente, em Rust, de um visualizador inspirado no Google Fotos.
-Não utiliza Pake, Tauri, Electron, WebView2, Chromium embutido, Node.js ou Python.
+Cliente gráfico Rust/egui, sem WebView2, Pake, Electron, Tauri ou navegador incorporado. O navegador externo é usado apenas para OAuth e seleção oficial de fotos do Google. Windows x64 (10/11). **Versão de código-fonte: não compilada neste ambiente.**
 
-**Estado:** código-fonte inicial, não compilado ou executado no ambiente em que foi criado. Não é uma versão binária validada. A integração Picker precisa de teste real com credenciais próprias. Não contém credenciais.
+## Atualizar o repositório GitHub
 
-## O que foi implementado no código
+1. Extraia o ZIP. Na raiz estarão `Cargo.toml`, `src/`, `COMPILAR.bat`, este README e `.github/workflows/rust.yml`.
+2. No seu repositório GooglePhotos-Rust, substitua `Cargo.toml`, os arquivos de `src/` e o README pelos desta versão. Não envie seu JSON OAuth, arquivos de credenciais ou `target/`.
+3. Se já existir o workflow **Windows x64**, pode mantê-lo: o nome do binário não mudou. Caso necessário, substitua `.github/workflows/rust.yml` pelo arquivo incluído. Não é necessário criar um segundo workflow.
+4. Faça commit na branch `main`. Em Actions, abra a execução do workflow Windows x64. Se os testes e a compilação terminarem com sucesso, baixe `GooglePhotosNative-Windows-x64` na seção Artifacts e extraia `GooglePhotosNative.exe`.
+5. Alternativamente, com Rust stable e Visual Studio Build Tools (Desktop development with C++) instalados, execute `COMPILAR.bat`.
 
-- Galeria nativa egui/eframe com OpenGL, miniaturas redimensionáveis e tema claro/escuro.
-- Busca nos nomes, data da mídia remota ou caminho de pasta local; filtros de fotos e vídeos.
-- Leitura recursiva de pastas locais (incluindo exportações descompactadas do Takeout), até 100 mil arquivos, ordenadas por modificação. JPEG, PNG, WebP, GIF (quadro estático), BMP; vídeos locais abrem no player externo. Sem interpretação de metadados JSON do Takeout.
-- OAuth de aplicativo desktop com PKCE S256, state aleatório e callback somente em 127.0.0.1. Login no navegador padrão do Windows, nunca em navegador embutido. Tokens mantidos somente em RAM, com renovação durante a execução.
-- Google Photos Picker: criação de sessão, abertura da seleção, consulta manual e listagem paginada (100 por solicitação). Botão para renovar URLs temporárias relendo a primeira página; para as restantes, use Mais fotos novamente.
-- Visualização ampliada até 1600 px; download solicitado pelo usuário, sem sobrescrever arquivo existente. Vídeos da nuvem: salvar e reproduzir em player externo.
-- Cache de até 128 texturas de miniaturas de 256 px, fila de 12 trabalhos, lista virtualizada e um worker. A interface não executa requisições HTTP nem decodificação de imagens na thread gráfica.
-- Sem telemetria própria, sem gravação de token, sem extração de cookies. Não envie credenciais a terceiros. Sessão encerrada no botão Desconectar; se fechar a janela sem desconectar, a sessão remota expira conforme o Google.
+## Entrar com Google
 
-## Limitações importantes
+- Configure a Google Photos Picker API no projeto Google Cloud. Configure o consentimento OAuth (External, usuário de teste se necessário) e crie uma credencial **Desktop app**. Escopo: `https://www.googleapis.com/auth/photospicker.mediaitems.readonly`.
+- No aplicativo, abra **Entrar com Google** no canto superior direito e escolha o JSON OAuth do tipo `installed`. O navegador padrão realizará a autenticação PKCE e retornará ao programa por loopback local.
+- Marque **Manter login neste Windows** para guardar o refresh token e a configuração OAuth no Gerenciador de Credenciais do Windows, não em um JSON de configuração em texto simples. Na próxima abertura o programa tentará renovar o token. Se ele estiver expirado/revogado, faça login novamente. A opção Desconectar também tenta excluir a credencial salva localmente (não revoga a autorização no Google).
+- Se o projeto OAuth estiver em modo Testing, os refresh tokens podem expirar em sete dias, conforme as regras do Google.
+- Clique em **Importar do Google**, escolha fotos no navegador e volte ao aplicativo. Clique em **Concluir seleção**. Use **Mais fotos** para obter as páginas restantes. URLs de mídia expiram; **Atualizar seleção** tenta obter novas URLs da mesma sessão. Se a sessão expirar, importe de novo.
+- A seleção oficial não permite listar a biblioteca inteira automaticamente ou ler os álbuns antigos da conta. A Library API permite apenas conteúdo criado pelo próprio aplicativo. Nenhuma integração não oficial foi incluída.
 
-O Google alterou a API em 31/03/2025. O Picker permite acessar somente mídias explicitamente selecionadas. Não é possível listar automaticamente toda a biblioteca pessoal por essa API, acessar álbuns, favoritos, pessoas ou busca semântica global, nem reproduzir o site integralmente. URLs de mídia são temporárias (aproximadamente 60 min); a sessão também expira. A API Library só oferece acesso a conteúdo criado pelo próprio aplicativo. Nenhuma API privada é implementada nesta versão. Para navegar em todas as fotos sem WebView, a alternativa implementada é abrir uma exportação local do Google Takeout; ela não se sincroniza automaticamente com a nuvem. Não há upload, exclusão, edição de imagens, sincronização, reprodução de vídeo embutida, cache persistente ou interpretação de EXIF. HEIC/RAW não são suportados.
+## Galeria e organização
 
-Desempenho e compatibilidade com Windows 10 IoT Enterprise LTSC e GPU Intel UHD ainda não medidos/testados. OpenGL e driver gráfico atualizado são necessários. A quantidade de memória total depende também do sistema gráfico e dos decodificadores. Não confundir a capacidade do cache com o total de RAM do processo.
+- **Fotos**: miniaturas em grade, agrupadas por dia, mais recentes primeiro. Para conteúdo local, usa data de modificação do arquivo; para Google, a data de criação fornecida pela API.
+- **Álbuns**: cartões com capa e quantidade de itens. Cada subpasta da biblioteca local é apresentada como um álbum. É possível importar uma exportação descompactada do Google Takeout com suas pastas de álbuns; não há integração com metadados JSON do Takeout, nem deduplicação de cópias.
+- **Novo álbum**: coleções criadas no aplicativo. Selecione uma foto e use o menu de contexto para adicionar a um álbum existente ou criar outro. Botão direito no cartão de uma coleção personalizada permite excluí-la sem apagar arquivos. Dentro da coleção, o menu de contexto permite retirar a foto sem apagá-la.
+- Os álbuns personalizados e favoritos **locais** são guardados por pasta de origem no `%LOCALAPPDATA%\GooglePhotosNative\catalogs`; reabra a mesma pasta para recuperá-los. O catálogo não copia imagens. Coleções e favoritos de itens Google são temporários, vinculados à seleção atual; não são sincronizados com a conta nem persistem ao trocar de biblioteca. Importar outra biblioteca substitui a visualização corrente.
+- **Favoritos**, **Vídeos**: filtros da biblioteca atual. O aplicativo ainda não reproduz vídeos internamente. Vídeos locais não têm geração de miniaturas; podem ser abertos no player do sistema.
+- **Pesquisar**: nome, data em formato ISO (ex.: 2026-12-08) ou pasta. Em Álbuns, pesquisa o título da coleção.
+- **Zoom** da galeria, tema claro/escuro, limpeza do cache em Ajustes.
 
-## Compilar no Windows (primeira vez)
+## Downloads
 
-1. Instale Rust estável x64: https://rustup.rs/ (toolchain x86_64-pc-windows-msvc).
-2. Se necessário, instale Visual Studio Build Tools com **Desktop development with C++** e Windows SDK: https://visualstudio.microsoft.com/visual-cpp-build-tools/ .
-3. Extraia este ZIP em uma pasta gravável, por exemplo `C:\GooglePhotosNative`.
-4. Execute `COMPILAR.bat`. O script faz `cargo test`, `cargo build --release` e copia o executável para a pasta `dist`. É necessária internet para baixar dependências na primeira compilação. Feche e reabra o terminal depois de instalar Rust, se necessário.
-5. Se tudo compilar, abra `dist\GooglePhotosNative.exe`. Se houver erro, consulte as mensagens do Cargo. O build não foi validado previamente.
+- Clique simples para selecionar a foto (contorno azul).
+- Pressione **Shift+D** com uma foto selecionada, fora dos campos de texto; ou clique com botão direito e escolha **Baixar arquivo**. Também há botão de download na barra e na visualização ampliada.
+- Duplo clique abre visualização; os botões Anterior/Próxima navegam dentro do filtro atual.
+- Escolha o destino no diálogo. Para evitar sobrescrita acidental, o programa só cria arquivos novos; escolha um nome diferente se o destino já existir. Downloads são feitos em streaming e não mantêm o arquivo inteiro na RAM. Fotos do Google usam `=d`, vídeos `=dv`. O Google pode remover certos metadados da versão retornada.
 
-Para compilar manualmente:
+## Desempenho
 
-```powershell
-cargo test
-cargo build --release
-.\target\release\google-photos-native.exe
-```
+Renderização OpenGL via eframe/egui, uma thread de trabalho, fila limitada a 12 pedidos de miniatura, cache LRU limitado a 128 texturas de até 256 × 256 px (até 32 MiB de pixels RGBA; não é o uso total de RAM), visualização ampliada limitada a 1600 px, virtualização por linhas visíveis, decodificação com limites. Sem medições reais de RAM/CPU nesta versão.
 
-### Sem instalar Rust: GitHub Actions
+## Validação e limitações
 
-Crie um repositório vazio (pode ser privado), envie o conteúdo da pasta incluindo `.github/workflows/build.yml`, abra Actions > Windows x64 > Run workflow. O workflow executa os testes e compila no runner Windows. Se passar, baixe o artifact `GooglePhotosNative-Windows-x64` ao final do run. O workflow ainda não foi executado. Não envie JSON OAuth, tokens ou fotos ao repositório.
+O código foi revisado estaticamente e o ZIP verificado. Não houve compilação Rust nem teste de interface, autenticação ou download no Windows neste ambiente. O workflow executa `cargo test` e `cargo build --release` para validar. Inclui testes para datas, agrupamento de linhas, URLs e filtros de arquivos. As dependências usam Rust stable. Se houver falha, consulte o log do primeiro passo com erro.
 
-## Conectar o Google Fotos
-
-1. Acesse https://console.cloud.google.com/ e crie um projeto.
-2. Em APIs e serviços > Biblioteca, habilite **Google Photos Picker API** (https://console.cloud.google.com/apis/library/photospicker.googleapis.com).
-3. Em Google Auth Platform configure Branding, Audience (externo, se conta pessoal) e Data Access. Em modo de teste, adicione seu próprio e-mail como usuário de teste.
-4. Em Clients, crie um cliente OAuth do tipo **Desktop app / Aplicativo para computador**. Baixe o JSON (contendo a chave `installed`). O escopo usado é `https://www.googleapis.com/auth/photospicker.mediaitems.readonly`.
-5. No aplicativo, clique **Conectar Google**, selecione o JSON local, autorize no navegador padrão e retorne à janela.
-6. Clique **Selecionar no Google**, escolha fotos/vídeos na página de seleção oficial e finalize. Volte ao programa e clique **Concluir seleção**. Se ainda não tiver terminado, faça isso no navegador antes de tentar novamente.
-7. Use **Mais fotos** para carregar páginas seguintes e clique em uma miniatura para ver a imagem maior ou salvar. Se as URLs expirarem, use **Atualizar seleção**; se a sessão expirou, faça uma nova seleção.
-8. Para fechar a sessão de mídia, use **Desconectar**. Para remover a autorização OAuth da conta, use https://myaccount.google.com/connections .
-
-Para a biblioteca local, use **Abrir pasta**, inclusive a pasta descompactada de https://takeout.google.com/ (selecione Google Fotos na exportação). Não é necessário login para esse modo.
-
-## Estrutura
-
-- `src/main.rs`: interface nativa, paginação visual, busca, cache de texturas.
-- `src/google.rs`: cliente HTTPS, OAuth PKCE, sessão, paginação e mídia.
-- `src/model.rs`: modelo e indexação de arquivos locais.
-- `src/worker.rs`: tarefas de I/O, decodificação com limites e gravação de arquivos.
-- `Cargo.toml`: dependências e otimização release.
-- `COMPILAR.bat`: testes e compilação local; `.github/workflows/build.yml`: compilação no GitHub.
-
-## Referências
-
-- https://github.com/engineerRDG/Pake (arquitetura do original, não reutilizada no código novo).
+Referências:
 - https://developers.google.com/photos/support/updates
-- https://developers.google.com/photos/picker/guides/sessions
 - https://developers.google.com/photos/picker/guides/media-items
+- https://developers.google.com/photos/picker/guides/sessions
 - https://developers.google.com/identity/protocols/oauth2/native-app
-
-Validação realizada na preparação: inspeção estática dos arquivos originais e do código criado, verificação de integridade do ZIP e dos manifests. Não houve compilação, teste de unidade executado nem autenticação real, pois o ambiente não tinha Rust/Cargo, Windows nem acesso à rede para instalar a toolchain. Os testes incluídos verificam filtro local, comprimento do PKCE e restrição dos URLs de mídia.
