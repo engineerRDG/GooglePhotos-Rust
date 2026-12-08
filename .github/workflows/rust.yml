@@ -1,22 +1,42 @@
-name: Rust
+name: Windows x64
 
 on:
+  workflow_dispatch:
   push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
+    branches: [main]
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   build:
-
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
 
     steps:
-    - uses: actions/checkout@v4
-    - name: Build
-      run: cargo build --verbose
-    - name: Run tests
-      run: cargo test --verbose
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Executar testes
+        run: cargo test
+
+      - name: Compilar executavel
+        run: cargo build --release --target x86_64-pc-windows-msvc
+
+      - name: Preparar executavel
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist
+          Copy-Item target/x86_64-pc-windows-msvc/release/google-photos-native.exe dist/GooglePhotosNative.exe
+
+      - name: Disponibilizar executavel
+        uses: actions/upload-artifact@v4
+        with:
+          name: GooglePhotosNative-Windows-x64
+          path: dist/GooglePhotosNative.exe
+          compression-level: 0
+          if-no-files-found: error
